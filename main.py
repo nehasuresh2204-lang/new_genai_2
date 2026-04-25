@@ -1,6 +1,6 @@
 from scraper import scrape_website
 from rag_pipeline import create_vector_store_from_blocks, retrieve, generate_answer
-from utils import is_relevant, rank_links_by_query, is_useful_content, is_valid_page
+from utils import is_relevant, rank_links_by_query, is_useful_content, is_valid_page,is_strong_answer
 
 
 url = input("Enter URL: ")
@@ -12,13 +12,17 @@ query = input("Enter your query: ")
 texts, links = scrape_website(url)
 
 index, chunks = create_vector_store_from_blocks(texts)
+if index is None or len(chunks) == 0:
+    print("\nNo data found")
+    exit()
+    
 retrieved = retrieve(query, index, chunks)
 context = "\n\n".join(retrieved)
 
 if is_relevant(context, query):
     answer = generate_answer(query, context, url)
 
-    if "No data found" not in answer:
+    if "No data found" not in answer and is_strong_answer(answer, query):
         print("\nFinal Answer (from main page):\n")
         print(answer)
         exit()

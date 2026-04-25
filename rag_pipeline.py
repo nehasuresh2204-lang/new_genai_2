@@ -1,4 +1,5 @@
-from sentence_transformers import SentenceTransformer
+from sklearn.feature_extraction.text import TfidfVectorizer
+import numpy as np
 import faiss
 import numpy as np
 
@@ -13,9 +14,7 @@ load_dotenv()
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
 # Load embedding model
-model = SentenceTransformer("all-MiniLM-L6-v2")
-
-
+vectorizer = TfidfVectorizer()
 # ---------------------------
 # VECTOR STORE
 # ---------------------------
@@ -25,7 +24,6 @@ def create_vector_store_from_blocks(blocks):
 
     for block in blocks:
         temp += " " + block
-
         if len(temp) > 300:
             combined_chunks.append(temp.strip())
             temp = ""
@@ -33,27 +31,22 @@ def create_vector_store_from_blocks(blocks):
     if temp:
         combined_chunks.append(temp.strip())
 
-    embeddings = model.encode(combined_chunks)
+    if not combined_chunks or all(len(chunk.strip()) < 5 for chunk in combined_chunks):
+        return None, []
 
-    dimension = embeddings.shape[1]
-    index = faiss.IndexFlatL2(dimension)
-    index.add(np.array(embeddings))
+    vectors = vectorizer.fit_transform(combined_chunks)
 
-    return index, combined_chunks
-
-
+    return vectors, combined_chunks
 # ---------------------------
 # RETRIEVE
 # ---------------------------
-def retrieve(query, index, chunks, k=12):
-    query_embedding = model.encode([query])
+def retrieve(query, vectors, chunks, k=5):
+    query_vec = vectorizer.transform([query])
 
-    D, I = index.search(query_embedding, k)
+    scores = (vectors @ query_vec.T).toarray().flatten()
+    top_indices = np.argsort(scores)[::-1][:k]
 
-    results = [chunks[i] for i in I[0]]
-
-    return list(dict.fromkeys(results))
-
+    return [chunks[i] for i in top_indices]
 
 # ---------------------------
 # GENERATE ANSWER
@@ -82,7 +75,7 @@ Source: {url}
 """
 
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="llama-3.3-70b-versatile",
         messages=[{"role": "user", "content": prompt}]
     )
 
